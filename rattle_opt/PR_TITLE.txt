@@ -1,1 +1,0 @@
-perf(sparse): unroll CsrMatrix<f64>::dot with 4-way safe chunk accumulation
