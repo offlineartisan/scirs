@@ -1,0 +1,110 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Verified 4-way striped `f64x4` CSR SpMV kernel (`scirs_opt`) reusing `@rattle_dsp_proofs//dsp_core`.
+
+use core::simd::prelude::*;
+use dsp_core::{add64, fir_mac64, fir_mac_f64x4, load_f64x4, sub64};
+
+ghost { from Rattle.dsp_core.specs.Csr use u32_at, valid_csr };
+ghost { from RattleIeee.Float use canonicalize };
+
+#[inline(never)]
+pub fn csr_row_dot_opt(
+    vals: &[f64],
+    indices: &[u32],
+    x: &[f64],
+    start: usize,
+    end: usize,
+    cols: usize,
+    nnz: usize,
+) -> f64
+    requires {
+        (start ≤ end)
+        × (end ≤ nnz)
+        × (nnz ≤ length vals.now)
+        × (length indices.now ≡ nnz)
+        × (cols ≤ length x.now)
+        × ((p : ℕ) → p < nnz → u32_at indices.now p < cols)
+    }
+    ensures {
+        canonicalize result
+            ≡ specs.csr_tail_64 vals.now indices.now x.now
+                (specs.csr_hsum4_64 vals.now indices.now x.now start ((end - start) / 4))
+                (start + ((end - start) / 4) * 4)
+                (end - (start + ((end - start) / 4) * 4))
+    }
+{
+    let len = end - start;
+    let blocks = len / 4;
+    let mut acc = f64x4::splat(0.0f64);
+    let mut b: usize = 0;
+    while b < blocks {
+        let base = start + b * 4;
+        let dv = load_f64x4(vals, base);
+        let xv = f64x4::from_array([
+            x[indices[base] as usize],
+            x[indices[base + 1] as usize],
+            x[indices[base + 2] as usize],
+            x[indices[base + 3] as usize],
+        ]);
+        acc = fir_mac_f64x4(acc, dv, xv);
+        b += 1;
+    }
+    let lanes = acc.to_array();
+    let s01 = add64(lanes[0], lanes[1]);
+    let s23 = add64(lanes[2], lanes[3]);
+    let mut sum = add64(s01, s23);
+    let tail_start = start + blocks * 4;
+    let mut t: usize = tail_start;
+    while t < end {
+        let c = indices[t] as usize;
+        sum = fir_mac64(sum, vals[t], x[c]);
+        t += 1;
+    }
+    sum
+}
+
+pub fn csr_spmv_opt(
+    rows: usize,
+    cols: usize,
+    nnz: usize,
+    indptr: &[u32],
+    indices: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr indptr.now indices.now nnz cols rows
+        × (nnz ≤ length vals.now)
+        × (cols ≤ length x.now)
+        × (rows ≤ length y.old)
+    }
+    ensures { length y.new ≡ length y.old }
+{
+    let mut r: usize = 0;
+    while r < rows {
+        let start = indptr[r] as usize;
+        let end = indptr[r + 1] as usize;
+        y[r] = csr_row_dot_opt(vals, indices, x, start, end, cols, nnz);
+        r += 1;
+    }
+}
+
+#[test]
+fn test_csr_spmv_opt_parity()
+    panics_only_if { ⊤ }
+{
+    let indptr: [u32; 4] = [0, 5, 6, 11];
+    let indices: [u32; 11] = [0, 1, 2, 3, 4, 2, 0, 1, 2, 3, 4];
+    let vals: [f64; 11] = [1.0, -2.0, 3.0, -4.0, 5.0, 2.5, 0.5, 1.5, -0.5, 2.0, -1.0];
+    let x: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
+    let mut yb: [f64; 3] = [0.0; 3];
+    let mut yo: [f64; 3] = [0.0; 3];
+    scirs_base::csr_spmv_base(3, 5, 11, &indptr, &indices, &vals, &x, &mut yb);
+    csr_spmv_opt(3, 5, 11, &indptr, &indices, &vals, &x, &mut yo);
+    assert!(sub64(yb[0], yo[0]).abs() < 1.0e-12);
+    assert!(sub64(yb[1], yo[1]).abs() < 1.0e-12);
+    assert!(sub64(yb[2], yo[2]).abs() < 1.0e-12);
+}

@@ -1,0 +1,83 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Verified scalar baseline model of SciRS2 `CsrMatrix<f64>::dot` (`scirs2-sparse/src/csr.rs:743`).
+
+use dsp_core::fir_mac64;
+
+ghost { from Rattle.dsp_core.specs.Csr use u32_at, valid_csr };
+ghost { from RattleIeee.Float use canonicalize };
+
+#[inline(always)]
+pub fn csr_row_dot_base(
+    vals: &[f64],
+    indices: &[u32],
+    x: &[f64],
+    start: usize,
+    end: usize,
+    cols: usize,
+    nnz: usize,
+) -> f64
+    requires {
+        (start ≤ end)
+        × (end ≤ nnz)
+        × (nnz ≤ length vals.now)
+        × (length indices.now ≡ nnz)
+        × (cols ≤ length x.now)
+        × ((p : ℕ) → p < nnz → u32_at indices.now p < cols)
+    }
+    ensures {
+        canonicalize result ≡ specs.csr_row_dot64 vals.now indices.now x.now start (end - start)
+    }
+{
+    let mut sum: f64 = 0.0f64;
+    let mut k: usize = start;
+    while k < end {
+        let c = indices[k] as usize;
+        sum = fir_mac64(sum, vals[k], x[c]);
+        k += 1;
+    }
+    sum
+}
+
+pub fn csr_spmv_base(
+    rows: usize,
+    cols: usize,
+    nnz: usize,
+    indptr: &[u32],
+    indices: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr indptr.now indices.now nnz cols rows
+        × (nnz ≤ length vals.now)
+        × (cols ≤ length x.now)
+        × (rows ≤ length y.old)
+    }
+    ensures { length y.new ≡ length y.old }
+{
+    let mut r: usize = 0;
+    while r < rows {
+        let start = indptr[r] as usize;
+        let end = indptr[r + 1] as usize;
+        y[r] = csr_row_dot_base(vals, indices, x, start, end, cols, nnz);
+        r += 1;
+    }
+}
+
+#[test]
+fn test_csr_spmv_base_smoke()
+    panics_only_if { ⊤ }
+{
+    let indptr: [u32; 4] = [0, 2, 3, 5];
+    let indices: [u32; 5] = [0, 2, 2, 0, 1];
+    let vals: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
+    let x: [f64; 3] = [1.0, 2.0, 3.0];
+    let mut y: [f64; 3] = [0.0; 3];
+    csr_spmv_base(3, 3, 5, &indptr, &indices, &vals, &x, &mut y);
+    assert!(y[0] == 7.0f64);
+    assert!(y[1] == 9.0f64);
+    assert!(y[2] == 14.0f64);
+}

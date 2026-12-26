@@ -1,0 +1,88 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Dot use dot_lane4_q, dot_seq_q, fir_mac64
+from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use add-canon-l, add-canon-r, canon
+from Rattle.dsp_core.specs.Lemmas.DotAlgebra use dot_4way_eq_seq_q
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64_rec
+from Rattle.scirs_opt.crate.needs use
+    csr_row_dot_opt-loop-b-preserved-goal,
+    csr_row_dot_opt-loop-t-init-goal,
+    csr_row_dot_opt-loop-t-preserved-goal
+from Rattle.scirs_opt.specs use csr_lane4_64, dot_tail_q
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use binary64, canonical_nan
+from native.List use get_or
+from reals.Rational.Rat use ℚ, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, lanes, canon)
+
+-- Rational equivalence of sequential tail extension onto `dot_seq_q`.
+pub scirs_dot_tail_eq_seq_q :
+    (a b : ℕ → ℚ) (base rem : ℕ)
+    → dot_tail_q a b (dot_seq_q a b base) base rem ≡ dot_seq_q a b (base + rem)
+scirs_dot_tail_eq_seq_q a b base zero =
+    let h : base + 0 ≡ base = omega in
+    sym (ap (dot_seq_q a b) h)
+scirs_dot_tail_eq_seq_q a b base (suc r) =
+    let ih = scirs_dot_tail_eq_seq_q a b base r in
+    let h : base + suc r ≡ suc (base + r) = omega in
+    ap (λ acc. acc +ℚ a (base + r) *ℚ b (base + r)) ih
+    ∙ sym (ap (dot_seq_q a b) h)
+
+-- Rational equivalence of 4-way striped SIMD accumulator + tail to `dsp_core::dot_seq_q`,
+-- directly reusing `Rattle.dsp_core.specs.Lemmas.DotAlgebra.dot_4way_eq_seq_q`.
+pub scirs_row_4way_with_tail_q :
+    (a b : ℕ → ℚ) (blocks rem : ℕ)
+    → dot_tail_q a b
+        ((dot_lane4_q a b 0 blocks +ℚ dot_lane4_q a b 1 blocks)
+          +ℚ (dot_lane4_q a b 2 blocks +ℚ dot_lane4_q a b 3 blocks))
+        (blocks * 4) rem
+      ≡ dot_seq_q a b (blocks * 4 + rem)
+scirs_row_4way_with_tail_q a b blocks rem =
+    ap (λ acc. dot_tail_q a b acc (blocks * 4) rem) (dot_4way_eq_seq_q a b blocks)
+    ∙ scirs_dot_tail_eq_seq_q a b (blocks * 4) rem
+
+pub csr_row_dot_opt-loop-b-preserved {𝓁} : csr_row_dot_opt-loop-b-preserved-goal {𝓁}
+csr_row_dot_opt-loop-b-preserved known =
+    let step : known.b.result ≡ suc known.loop-b.b = omega in
+    ( omega
+    , λ l hl.
+        rw step (grind (with_elements, lanes, canon))
+    )
+
+pub csr_row_dot_opt-loop-t-init {𝓁} : csr_row_dot_opt-loop-t-init-goal {𝓁}
+csr_row_dot_opt-loop-t-init known =
+    let beq : known.loop-b.b ≡ known.blocks.result = omega in
+    let z : known.tail_start.result - known.tail_start.result ≡ 0 = omega in
+    let l0 : clane_f64 known.to_array-lanes.result 0 ≡ csr_lane4_64 known.args.vals.now known.args.indices.now known.args.x.now known.args.start 0 known.loop-b.b =
+        ap (λ xs. clane_f64 xs 0) known.to_array-lanes.ensures.value ∙ known.loop-b.invariant.1 0 omega in
+    let l1 : clane_f64 known.to_array-lanes.result 1 ≡ csr_lane4_64 known.args.vals.now known.args.indices.now known.args.x.now known.args.start 1 known.loop-b.b =
+        ap (λ xs. clane_f64 xs 1) known.to_array-lanes.ensures.value ∙ known.loop-b.invariant.1 1 omega in
+    let l2 : clane_f64 known.to_array-lanes.result 2 ≡ csr_lane4_64 known.args.vals.now known.args.indices.now known.args.x.now known.args.start 2 known.loop-b.b =
+        ap (λ xs. clane_f64 xs 2) known.to_array-lanes.ensures.value ∙ known.loop-b.invariant.1 2 omega in
+    let l3 : clane_f64 known.to_array-lanes.result 3 ≡ csr_lane4_64 known.args.vals.now known.args.indices.now known.args.x.now known.args.start 3 known.loop-b.b =
+        ap (λ xs. clane_f64 xs 3) known.to_array-lanes.ensures.value ∙ known.loop-b.invariant.1 3 omega in
+    let e0 = elem_lane_f64_rec known.to_array-lanes.result 0 known.element-lanes.value known.element-lanes.is in
+    let e1 = elem_lane_f64_rec known.to_array-lanes.result 1 known.element-lanes-2.value known.element-lanes-2.is in
+    let e2 = elem_lane_f64_rec known.to_array-lanes.result 2 known.element-lanes-3.value known.element-lanes-3.is in
+    let e3 = elem_lane_f64_rec known.to_array-lanes.result 3 known.element-lanes-4.value known.element-lanes-4.is in
+    ( omega
+    , omega
+    , rw z (rw (sym beq) (grind only (
+        l0, l1, l2, l3, e0, e1, e2, e3,
+        known.add64-s01.ensures.value, known.add64-s23.ensures.value,
+        known.add64-sum.ensures.value, canon)))
+    )
+
+pub csr_row_dot_opt-loop-t-preserved {𝓁} : csr_row_dot_opt-loop-t-preserved-goal {𝓁}
+csr_row_dot_opt-loop-t-preserved known =
+    let step : known.t.result - known.tail_start.result ≡ suc (known.loop-t.t - known.tail_start.result) = omega in
+    let idx : known.tail_start.result + (known.loop-t.t - known.tail_start.result) ≡ known.loop-t.t = omega in
+    (omega, omega, rw step (grind (idx, with_elements, canon)))

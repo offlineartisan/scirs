@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.scirs_base.crate.needs use csr_row_dot_base-loop-k-preserved-goal
+from std.Path use ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon)
+
+pub csr_row_dot_base-loop-k-preserved {𝓁} : csr_row_dot_base-loop-k-preserved-goal {𝓁}
+csr_row_dot_base-loop-k-preserved known =
+    let step : known.k.result - known.args.start ≡ suc (known.loop-k.k - known.args.start) = omega in
+    let idx : known.args.start + (known.loop-k.k - known.args.start) ≡ known.loop-k.k = omega in
+    (omega, omega, rw step (grind (idx, with_elements, canon)))

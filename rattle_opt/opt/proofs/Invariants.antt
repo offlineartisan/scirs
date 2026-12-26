@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs.Lanes use clane_f64
+from Rattle.scirs_opt.crate.given use csr_row_dot_opt-given, csr_spmv_opt-given
+from Rattle.scirs_opt.specs use csr_hsum4_64, csr_lane4_64, csr_tail_64
+from RattleIeee.Float use canonicalize
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub csr_row_dot_opt {𝓁} : csr_row_dot_opt-given {𝓁, _}
+csr_row_dot_opt = record {
+  loop-b = λ now.
+    (now.b ≤ now.blocks)
+    × ((l : ℕ) → l < 4 →
+        clane_f64 now.acc l ≡ csr_lane4_64 now.vals.now now.indices.now now.x.now now.start l now.b);
+  loop-b-measure = λ now. now.blocks - now.b;
+  loop-t = λ now.
+    (now.tail_start ≤ now.t)
+    × (now.t ≤ now.end)
+    × (canonicalize now.sum
+        ≡ csr_tail_64 now.vals.now now.indices.now now.x.now
+            (csr_hsum4_64 now.vals.now now.indices.now now.x.now now.start now.blocks)
+            now.tail_start
+            (now.t - now.tail_start));
+  loop-t-measure = λ now. now.end - now.t;
+}
+
+abbrev pub csr_spmv_opt {𝓁} : csr_spmv_opt-given {𝓁, _}
+csr_spmv_opt = record {
+  loop-r = λ now.
+    (now.r ≤ now.rows)
+    × (length now.y.old ≡ length now.args.y.old);
+  loop-r-measure = λ now. now.rows - now.r;
+}

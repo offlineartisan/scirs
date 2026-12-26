@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.scirs_base.crate.given use csr_row_dot_base-given, csr_spmv_base-given
+from Rattle.scirs_base.specs use csr_row_dot64
+from RattleIeee.Float use canonicalize
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub csr_row_dot_base {𝓁} : csr_row_dot_base-given {𝓁, _}
+csr_row_dot_base = record {
+  loop-k = λ now.
+    (now.start ≤ now.k)
+    × (now.k ≤ now.end)
+    × (canonicalize now.sum
+        ≡ csr_row_dot64 now.vals.now now.indices.now now.x.now now.start (now.k - now.start));
+  loop-k-measure = λ now. now.end - now.k;
+}
+
+abbrev pub csr_spmv_base {𝓁} : csr_spmv_base-given {𝓁, _}
+csr_spmv_base = record {
+  loop-r = λ now.
+    (now.r ≤ now.rows)
+    × (length now.y.old ≡ length now.args.y.old);
+  loop-r-measure = λ now. now.rows - now.r;
+}

@@ -1,0 +1,43 @@
+-- Specifications for SciRS2 4-way striped CSR SpMV kernel (`scirs_opt`).
+-- Reuses `dsp_core` (`u32_at`, `fir_mac64`, `dot_seq_q`, `dot_lane4_q`).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Dot use dot_lane4_q, dot_seq_q, fir_mac64
+from Rattle.dsp_core.specs.Lanes use lane_f64, zero64
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use Float, binary64, canonicalize
+from reals.Rational.Rat use ℚ, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌
+from std.List use List
+
+-- 4-way striped binary64 accumulation (unfused mul+add, matching pure-Rust 4-way `s0..s3`).
+abbrev pub csr_lane4_64 :
+    List Float → List ℕ → List Float → ℕ → ℕ → ℕ → Float
+csr_lane4_64 _ _ _ _ _ zero = canonicalize zero64
+csr_lane4_64 vals indices x start l (suc b) =
+    fir_mac64
+      (csr_lane4_64 vals indices x start l b)
+      (lane_f64 vals (start + b * 4 + l))
+      (lane_f64 x (u32_at indices (start + b * 4 + l)))
+
+-- Sequential binary64 tail accumulation starting from `init`.
+abbrev pub csr_tail_64 :
+    List Float → List ℕ → List Float → Float → ℕ → ℕ → Float
+csr_tail_64 _ _ _ init _ zero = canonicalize init
+csr_tail_64 vals indices x init base (suc r) =
+    fir_mac64
+      (csr_tail_64 vals indices x init base r)
+      (lane_f64 vals (base + r))
+      (lane_f64 x (u32_at indices (base + r)))
+
+abbrev pub csr_hsum4_64 :
+    List Float → List ℕ → List Float → ℕ → ℕ → Float
+csr_hsum4_64 vals indices x start blocks =
+    add binary64
+      (add binary64 (csr_lane4_64 vals indices x start 0 blocks) (csr_lane4_64 vals indices x start 1 blocks))
+      (add binary64 (csr_lane4_64 vals indices x start 2 blocks) (csr_lane4_64 vals indices x start 3 blocks))
+
+-- Exact rational tail spec.
+abbrev pub dot_tail_q : (ℕ → ℚ) → (ℕ → ℚ) → ℚ → ℕ → ℕ → ℚ
+dot_tail_q _ _ init _ zero = init
+dot_tail_q a b init base (suc r) = dot_tail_q a b init base r +ℚ a (base + r) *ℚ b (base + r)

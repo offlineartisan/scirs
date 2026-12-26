@@ -1,0 +1,50 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for verified SciRS2 CSR SpMV kernels.
+
+ghost { from Rattle.dsp_core.specs.Csr use valid_csr };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scirs_rattle_csr_spmv_base(
+    rows: usize,
+    cols: usize,
+    nnz: usize,
+    indptr: &[u32],
+    indices: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr indptr.now indices.now nnz cols rows
+        × (nnz ≤ length vals.now)
+        × (cols ≤ length x.now)
+        × (rows ≤ length y.old)
+    }
+    ensures { length y.new ≡ length y.old }
+{
+    scirs_base::csr_spmv_base(rows, cols, nnz, indptr, indices, vals, x, y);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scirs_rattle_csr_spmv_opt(
+    rows: usize,
+    cols: usize,
+    nnz: usize,
+    indptr: &[u32],
+    indices: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr indptr.now indices.now nnz cols rows
+        × (nnz ≤ length vals.now)
+        × (cols ≤ length x.now)
+        × (rows ≤ length y.old)
+    }
+    ensures { length y.new ≡ length y.old }
+{
+    scirs_opt::csr_spmv_opt(rows, cols, nnz, indptr, indices, vals, x, y);
+}

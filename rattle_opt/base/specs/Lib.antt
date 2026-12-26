@@ -1,0 +1,19 @@
+-- Specifications for SciRS2 `CsrMatrix<f64>::dot` baseline (`scirs_base`).
+-- Reuses `dsp_core` CSR validity (`valid_csr`, `u32_at`), `fir_mac64`, `dot_seq_q`, and `Lanes`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.dsp_core.specs.Csr use u32_at, valid_csr
+from Rattle.dsp_core.specs.Dot use dot_seq_q, fir_mac64
+from Rattle.dsp_core.specs.Lanes use lane_f64, zero64
+from RattleIeee.Float use Float, canonicalize
+from std.List use List
+
+-- Sequential IEEE-754 binary64 CSR row dot product matching `scirs2-sparse/src/csr.rs:dot`.
+abbrev pub csr_row_dot64 :
+    List Float → List ℕ → List Float → ℕ → ℕ → Float
+csr_row_dot64 _ _ _ _ zero = canonicalize zero64
+csr_row_dot64 vals indices x start (suc k) =
+    fir_mac64
+      (csr_row_dot64 vals indices x start k)
+      (lane_f64 vals (start + k))
+      (lane_f64 x (u32_at indices (start + k)))
